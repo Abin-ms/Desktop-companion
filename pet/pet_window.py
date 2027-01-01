@@ -5,7 +5,7 @@ import random
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QWidget
 
@@ -87,7 +87,7 @@ class FoodWindow(QWidget):
 
 
 class PetWindow(QWidget):
-    """A small Qt-drawn snake that wanders around the available screen area."""
+    """A small Qt-drawn snake that wanders, eats, sleeps, and reacts to clicks."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -123,6 +123,9 @@ class PetWindow(QWidget):
         self._ticks_to_hiss = 50
         self._hiss_frames = 0
         self._react_ticks = 0
+        self._sleeping = False
+        self._sleep_frame = 0
+
         head_art = Path(__file__).parent / "sprites" / "snake_click_head.svg"
         self._click_head = QSvgRenderer(str(head_art))
         if not self._click_head.isValid():
@@ -143,6 +146,19 @@ class PetWindow(QWidget):
         self.movement_timer.setInterval(50)  # 20 movement updates per second.
         self.movement_timer.timeout.connect(self._advance)
         self.movement_timer.start()
+
+        self.sleep_schedule_timer = QTimer(self)
+        self.sleep_schedule_timer.setSingleShot(True)
+        self.sleep_schedule_timer.timeout.connect(self._start_sleep)
+        self.sleep_schedule_timer.start(60_000)  # Sleep after one awake minute.
+
+        self.sleep_animation_timer = QTimer(self)
+        self.sleep_animation_timer.setInterval(500)  # Two gentle sleep frames per second.
+        self.sleep_animation_timer.timeout.connect(self._advance_sleep)
+
+        self.sleep_duration_timer = QTimer(self)
+        self.sleep_duration_timer.setSingleShot(True)
+        self.sleep_duration_timer.timeout.connect(self._wake_from_sleep)
 
     def _random_target(self) -> QPointF:
         return QPointF(random.uniform(self.left, self.right),
@@ -171,9 +187,10 @@ class PetWindow(QWidget):
             if length >= remaining and length > 0:
                 tangent = QPointF(dx / length, dy / length)
                 point = end - tangent * remaining
-                envelope = math.sin(math.pi * behind / BODY_LENGTH)
-                wave = math.sin(self.phase - behind * 0.16) * 3.0 * envelope
-                point += QPointF(-tangent.y(), tangent.x()) * wave
+                if not self._sleeping:
+                    envelope = math.sin(math.pi * behind / BODY_LENGTH)
+                    wave = math.sin(self.phase - behind * 0.16) * 3.0 * envelope
+                    point += QPointF(-tangent.y(), tangent.x()) * wave
                 return point, tangent
             remaining -= length
         return self.trail[0], QPointF(math.cos(self.heading), math.sin(self.heading))
@@ -188,8 +205,9 @@ class PetWindow(QWidget):
     def _set_window_bounds(self) -> None:
         points = [] if self._react_ticks else self._body_points()
         points.append(self.head_position)
-        # The click artwork is rotated, so use its diagonal half-size for safe padding.
-        pad = 42 if self._react_ticks else math.ceil(HEAD_RADIUS + BODY_WIDTH / 2 + 10)
+        pad = 42 if self._react_ticks or self._sleeping else math.ceil(
+            HEAD_RADIUS + BODY_WIDTH / 2 + 10
+        )
         xs = [point.x() for point in points]
         ys = [point.y() for point in points]
         self._origin_x = math.floor(min(xs) - pad)
@@ -207,18 +225,79 @@ class PetWindow(QWidget):
         dy = click.y() - self.head_position.y()
         if math.hypot(dx, dy) > 0:
             self.heading = math.atan2(dy, dx)
-        self._react_ticks = 50  # 2.5 seconds at 20 timer ticks per second.
+        if self._sleeping:
+            self._wake_from_sleep()
+        else:
+            self._react_ticks = 50  # 2.5 seconds at 20 timer ticks per second.
+            self._hiss_frames = 0
+            self._set_window_bounds()
+            self.update()
+        event.accept()
+
+    def _wake_from_sleep(self) -> None:
+        if not self._sleeping:
+            return
+        self._sleeping = False
+        self.sleep_animation_timer.stop()
+        self.sleep_duration_timer.stop()
+        self.sleep_schedule_timer.start(60_000)
+        self.movement_timer.start()
+        self._react_ticks = 50
         self._hiss_frames = 0
+        if self._food_visible:
+            self.food_window.place(self.food_position)
         self._set_window_bounds()
         self.update()
-        event.accept()
+
+    def _start_sleep(self) -> None:
+        self._sleeping = True
+        self._react_ticks = 0
+        self._hiss_frames = 0
+        self._sleep_frame = 0
+        self.movement_timer.stop()
+        self.heading = 0.0  # Sleep facing right, never upside down.
+        sleep_head_x = min(self.right, max(self.head_position.x(),
+                                           self.left + BODY_LENGTH + 42))
+        self.head_position = QPointF(sleep_head_x, self.head_position.y())
+        segments = 26
+        self.trail = [
+            QPointF(sleep_head_x - BODY_LENGTH + BODY_LENGTH * index / segments,
+                    self.head_position.y())
+            for index in range(segments + 1)
+        ]
+        if self._food_visible:
+            self.food_window.hide()
+        self.sleep_animation_timer.start()
+        self.sleep_duration_timer.start(15_000)  # Wake automatically after fifteen seconds.
+        self._set_window_bounds()
+        self.update()
+
+    def _advance_sleep(self) -> None:
+        self._sleep_frame = (self._sleep_frame + 1) % 4
+        self.update()
+
+    def _draw_closed_eyes(self, painter: QPainter) -> None:
+        eyes = ((-2.9, -4.1, 5.0, 6.6), (14.3, -5.1, 5.0, 6.6))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#5ccc3f"))
+        for eye_x, eye_y, radius_x, radius_y in eyes:
+            painter.drawEllipse(QPointF(eye_x, eye_y), radius_x + 0.4,
+                                radius_y + 0.4)
+        painter.setPen(QPen(QColor("#14532d"), 1.5, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap))
+        for eye_x, eye_y, radius_x, _ in eyes:
+            lid = QPainterPath(QPointF(eye_x - radius_x, eye_y + 1))
+            lid.quadTo(QPointF(eye_x, eye_y - 2),
+                       QPointF(eye_x + radius_x, eye_y + 1))
+            painter.drawPath(lid)
 
     def _advance(self) -> None:
         if self._react_ticks:
             self._react_ticks -= 1
-            self._set_window_bounds()
-            self.update()
-            return
+            if self._react_ticks:
+                self._set_window_bounds()
+                self.update()
+                return
 
         if self._food_visible:
             self.target = self.food_position
@@ -241,7 +320,6 @@ class PetWindow(QWidget):
         step = self.speed * self.movement_timer.interval() / 1000
         delta_x = self.target.x() - self.head_position.x()
         delta_y = self.target.y() - self.head_position.y()
-
         desired = math.atan2(delta_y, delta_x)
         turn = (desired - self.heading + math.pi) % (2 * math.pi) - math.pi
         self.heading += max(-0.075, min(0.075, turn))
@@ -291,17 +369,16 @@ class PetWindow(QWidget):
             body_path = QPainterPath(body[0])
             for point in body[1:]:
                 body_path.lineTo(point)
-            outline = QPen(QColor("#14552f"), BODY_WIDTH, Qt.PenStyle.SolidLine,
-                           Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-            painter.setPen(outline)
+            painter.setPen(QPen(QColor("#14552f"), BODY_WIDTH,
+                                Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                                Qt.PenJoinStyle.RoundJoin))
             painter.drawPath(body_path)
             painter.setPen(QPen(QColor("#58c936"), BODY_WIDTH - 5,
                                 Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                                 Qt.PenJoinStyle.RoundJoin))
             painter.drawPath(body_path)
 
-        belly = QPainterPath()
-        if body:
+            belly = QPainterPath()
             for index, point in enumerate(body):
                 before = body[max(0, index - 1)]
                 after = body[min(len(body) - 1, index + 1)]
@@ -337,21 +414,19 @@ class PetWindow(QWidget):
         if self._react_ticks:
             self._click_head.render(painter, QRectF(-27, -24, 54, 48))
             elapsed_ticks = 50 - self._react_ticks
-            blink_phase = elapsed_ticks % 12
-            if 7 <= blink_phase < 10:
-                eyes = ((-2.9, -4.1, 5.0, 6.6), (14.3, -5.1, 5.0, 6.6))
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor("#5ccc3f"))
-                for eye_x, eye_y, radius_x, radius_y in eyes:
-                    painter.drawEllipse(QPointF(eye_x, eye_y), radius_x + 0.4,
-                                        radius_y + 0.4)
-                painter.setPen(QPen(QColor("#14532d"), 1.5, Qt.PenStyle.SolidLine,
-                                    Qt.PenCapStyle.RoundCap))
-                for eye_x, eye_y, radius_x, _ in eyes:
-                    lid = QPainterPath(QPointF(eye_x - radius_x, eye_y + 1))
-                    lid.quadTo(QPointF(eye_x, eye_y - 2),
-                               QPointF(eye_x + radius_x, eye_y + 1))
-                    painter.drawPath(lid)
+            if 7 <= elapsed_ticks % 12 < 10:
+                self._draw_closed_eyes(painter)
+            painter.restore()
+            return
+
+        if self._sleeping:
+            self._click_head.render(painter, QRectF(-27, -24, 54, 48))
+            self._draw_closed_eyes(painter)
+            painter.setFont(QFont("Arial", 9, QFont.Weight.Bold))
+            painter.setPen(QColor("#14532d"))
+            rise = self._sleep_frame % 3
+            painter.drawText(QPointF(22, -12 - rise * 2), "Z")
+            painter.drawText(QPointF(29, -19 - rise * 2), "z")
             painter.restore()
             return
 
@@ -394,4 +469,3 @@ class PetWindow(QWidget):
             smile.quadTo(QPointF(10, 0), QPointF(6, 3))
             painter.drawPath(smile)
         painter.restore()
-
