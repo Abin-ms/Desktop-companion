@@ -150,7 +150,7 @@ class PetWindow(QWidget):
         self.sleep_schedule_timer = QTimer(self)
         self.sleep_schedule_timer.setSingleShot(True)
         self.sleep_schedule_timer.timeout.connect(self._start_sleep)
-        self.sleep_schedule_timer.start(60_000)  # Sleep after one awake minute.
+        self.sleep_schedule_timer.start(30_000)  # Short development sleep interval.
 
         self.sleep_animation_timer = QTimer(self)
         self.sleep_animation_timer.setInterval(500)  # Two gentle sleep frames per second.
@@ -240,7 +240,7 @@ class PetWindow(QWidget):
         self._sleeping = False
         self.sleep_animation_timer.stop()
         self.sleep_duration_timer.stop()
-        self.sleep_schedule_timer.start(60_000)
+        self.sleep_schedule_timer.start(30_000)
         self.movement_timer.start()
         self._react_ticks = 50
         self._hiss_frames = 0
@@ -258,13 +258,18 @@ class PetWindow(QWidget):
         self.heading = 0.0  # Sleep facing right, never upside down.
         sleep_head_x = min(self.right, max(self.head_position.x(),
                                            self.left + BODY_LENGTH + 42))
-        self.head_position = QPointF(sleep_head_x, self.head_position.y())
-        segments = 26
-        self.trail = [
-            QPointF(sleep_head_x - BODY_LENGTH + BODY_LENGTH * index / segments,
-                    self.head_position.y())
-            for index in range(segments + 1)
-        ]
+        sleep_y = max(self.top + 10, min(self.bottom - 10, self.head_position.y()))
+        self.head_position = QPointF(sleep_head_x, sleep_y)
+        segments = 32
+        self.trail = []
+        for index in range(segments + 1):
+            progress = index / segments
+            side = 1 if (index // 4) % 2 else -1
+            zigzag = side * 7 * math.sin(math.pi * progress)
+            self.trail.append(QPointF(
+                sleep_head_x - BODY_LENGTH + BODY_LENGTH * progress,
+                sleep_y + zigzag,
+            ))
         if self._food_visible:
             self.food_window.hide()
         self.sleep_animation_timer.start()
