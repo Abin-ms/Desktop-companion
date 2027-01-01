@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="370" height="330" viewBox="500 185 370 330" role="img" aria-label="Smiling green snake head">
+  <ellipse cx="680" cy="345" rx="168" ry="145" fill="#5ccc3f" stroke="#14532d" stroke-width="11"/>
+  <path d="M535,398C570,465 650,487 720,480C780,472 825,440 841,390C790,445 620,470 535,398Z" fill="#46ad33"/>
+  <ellipse cx="625" cy="250" rx="42" ry="22" fill="#a4ea7e" transform="rotate(-28 625 250)"/>
+  <ellipse cx="665" cy="322" rx="34" ry="45" fill="#111"/>
+  <ellipse cx="676" cy="305" rx="13" ry="15" fill="#fff"/>
+  <ellipse cx="654" cy="341" rx="6" ry="6" fill="#fff"/>
+  <ellipse cx="783" cy="315" rx="34" ry="45" fill="#111"/>
+  <ellipse cx="794" cy="298" rx="13" ry="15" fill="#fff"/>
+  <ellipse cx="772" cy="334" rx="6" ry="6" fill="#fff"/>
+  <ellipse cx="625" cy="393" rx="30" ry="18" fill="#ff8fa3"/>
+  <ellipse cx="820" cy="378" rx="18" ry="16" fill="#ff8fa3"/>
+  <path d="M725,438C722,478 736,494 747,480C758,496 775,476 765,433Z" fill="#ff7d9c" stroke="#14532d" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M687,399Q735,470 801,391" fill="none" stroke="#14532d" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
